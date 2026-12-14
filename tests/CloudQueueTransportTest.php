@@ -467,6 +467,21 @@ class CloudQueueTransportTest extends TestCase
         $this->assertSame([], $this->sqsCommands);
     }
 
+    public function testAckIsANoOpWhenMessengerMarkedTheMessageForRetry(): void
+    {
+        // Newer Messenger workers follow a retry with ack() instead of reject().
+        // The release already happened in send(), so ack() must do nothing
+        // either. A second outcome makes the agent answer with a 410.
+        $received = (new Envelope(new DummyMessage('x')))
+            ->with(new CloudQueueReceivedStamp('m-9', 'rh-9', self::QUEUE_URL, fromAgent: true))
+            ->with(new SentForRetryStamp(true));
+
+        $this->transport(useAgent: true)->ack($received);
+
+        $this->assertSame([], $this->agentRequests);
+        $this->assertSame([], $this->sqsCommands);
+    }
+
     public function testReceiveThreadsTheApproximateReceiveCountFromTheAgent(): void
     {
         $this->sqsMock->append(function (CommandInterface $cmd) {
