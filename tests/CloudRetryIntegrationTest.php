@@ -117,6 +117,23 @@ class CloudRetryIntegrationTest extends TestCase
         $this->assertSame(2, $this->sqsCommands[0]['VisibilityTimeout']);
     }
 
+    public function testARetryTheWorkerAcknowledgesIsNotDeleted(): void
+    {
+        // Newer Messenger workers ack() a message they sent for retry instead of
+        // rejecting it. The re-send has already reset the visibility, so the ack
+        // must not delete the message SQS is about to redeliver.
+        $transport = $this->transport();
+        $listener = $this->retryListener($transport, new MultiplierRetryStrategy(maxRetries: 3, delayMilliseconds: 1000, multiplier: 2.0, maxDelayMilliseconds: 0, jitter: 0.0));
+
+        $event = $this->failureFor(1);
+        $listener->onMessageFailed($event);
+        $transport->ack($event->getEnvelope());
+
+        $this->assertTrue($event->willRetry());
+        $this->assertSame('ChangeMessageVisibility', $this->lastSqsAction());
+        $this->assertCount(1, $this->sqsCommands);
+    }
+
     public function testAnUnrecoverableExceptionFailsImmediatelyEvenOnTheFirstAttempt(): void
     {
         $transport = $this->transport();

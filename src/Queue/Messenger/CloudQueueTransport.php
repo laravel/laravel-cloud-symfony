@@ -83,6 +83,15 @@ final class CloudQueueTransport implements TransportInterface, QueueReceiverInte
 
     public function ack(Envelope $envelope): void
     {
+        // Newer Messenger workers ack() a failed message they sent for retry
+        // instead of rejecting it. send() has already released the original, so
+        // there is nothing left to report here: the agent answers a second
+        // outcome with a 410, which stops the worker, and on the direct path the
+        // delete would remove the message before SQS redelivers it.
+        if ($this->wasSentForRetry($envelope)) {
+            return;
+        }
+
         $stamp = $this->receivedStamp($envelope);
 
         if ($stamp->fromAgent) {
@@ -103,13 +112,22 @@ final class CloudQueueTransport implements TransportInterface, QueueReceiverInte
         // for retry the release is already done and reject() has nothing left to
         // do. A terminal failure was never re-sent, so we delete it — the same
         // outcome as ack().
-        $sent = $envelope->last(SentForRetryStamp::class);
-
-        if ($sent instanceof SentForRetryStamp && $sent->isSent) {
+        if ($this->wasSentForRetry($envelope)) {
             return;
         }
 
         $this->ack($envelope);
+    }
+
+    /**
+     * Whether Messenger's retry listener re-sent this message. send() has turned
+     * that re-send into a release of the original.
+     */
+    private function wasSentForRetry(Envelope $envelope): bool
+    {
+        $sent = $envelope->last(SentForRetryStamp::class);
+
+        return $sent instanceof SentForRetryStamp && $sent->isSent;
     }
 
     public function send(Envelope $envelope): Envelope

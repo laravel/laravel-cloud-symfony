@@ -127,6 +127,8 @@ re-send, no duplicate message. The design:
    `ChangeMessageVisibility` directly — using the listener's computed `DelayStamp`
    backoff, **clamped to SQS's 12-hour ceiling**. `reject()` then no-ops for a
    retry (the release already happened) and **deletes** terminal failures.
+   `ack()` no-ops for a retry as well, because newer Messenger workers
+   acknowledge a message they sent for retry instead of rejecting it.
 
 Config is the standard Messenger knob — no bespoke config:
 
